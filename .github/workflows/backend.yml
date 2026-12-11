@@ -1,0 +1,90 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend.yml'
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend.yml'
+
+jobs:
+  quality:
+    name: Lint, Type-check & Test
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: knowledgeai_test
+          POSTGRES_USER: knowledgeai
+          POSTGRES_PASSWORD: testpassword
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: knowledgeai_test
+      POSTGRES_USER: knowledgeai
+      POSTGRES_PASSWORD: testpassword
+      APP_ENV: test
+      APP_SECRET_KEY: ci-test-secret-key-do-not-use-in-production
+      EMBEDDING_PROVIDER: none
+      LLM_PROVIDER: none
+      UPLOAD_DIR: /tmp/knowledgeai_uploads
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+        with:
+          version: 'latest'
+
+      - name: Install dependencies
+        working-directory: backend
+        run: uv sync --all-extras
+
+      - name: Run Ruff linter
+        working-directory: backend
+        run: uv run ruff check .
+
+      - name: Run Ruff formatter check
+        working-directory: backend
+        run: uv run ruff format --check .
+
+      - name: Run MyPy type checks
+        working-directory: backend
+        run: uv run mypy app/
+
+      - name: Run database migrations
+        working-directory: backend
+        run: uv run alembic upgrade head
+
+      - name: Run tests with coverage
+        working-directory: backend
+        run: uv run pytest tests/ -v --cov=app --cov-report=xml --cov-report=term-missing
+
+      - name: Upload coverage report
+        uses: codecov/codecov-action@v4
+        if: always()
+        with:
+          files: backend/coverage.xml
+          flags: backend
+          fail_ci_if_error: false
